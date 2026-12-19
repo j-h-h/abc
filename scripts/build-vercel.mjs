@@ -8,7 +8,7 @@ import {pipeline} from 'node:stream/promises';
 import {mkdir,copyFile,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const output='dist',base='https://j-h-h.github.io/abc/data/';
-const shell=['index.html','traffic.html','traffic-view.js','traffic-view.css','experience.js','national.js','traffic-tiles.js','national-contract.js','national.css','styles.css','app.js','core.js','live-contract.js','archive-contract.js','vehicle-history.js','traffic-analysis.js','gtfs-store.js','icon.svg','manifest.webmanifest','sw.js'];
+const shell=['index.html','traffic.html','traffic-view.js','traffic-view.css','experience.js','national.js','journey.js','traffic-tiles.js','national-contract.js','national.css','styles.css','app.js','core.js','live-contract.js','archive-contract.js','vehicle-history.js','traffic-analysis.js','gtfs-store.js','icon.svg','manifest.webmanifest','sw.js'];
 async function download(url){
  for(let attempt=0;attempt<3;attempt++){
   try{const r=await fetch(url,{signal:AbortSignal.timeout(30000),cache:'no-store'});
