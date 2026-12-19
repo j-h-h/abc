@@ -44,6 +44,16 @@ await page.locator('#placeSearch').fill('3441');await page.locator('#searchSubmi
 if(publicBase){
  const deployed=await (await page.request.get(base+'/deployment.json')).json();assert.equal(deployed.version,'DEV-10.0.0');assert.equal(deployed.branch,'dev/vehicle-history-map-20261009');
  assert.equal(await page.locator('html').getAttribute('dir'),'rtl');console.log('PUBLIC REAL DEPLOYMENT',JSON.stringify(deployed));
+ const deployedFeed=await page.request.get(base+'/api/dataset?file=version.json');
+ assert.equal(deployedFeed.status(),200,'Live feed gateway on the DEV project');
+ const currentFeed=await deployedFeed.json();
+ assert.ok(Date.parse(currentFeed.generated_at)>=Date.parse(deployed.gtfsGeneratedAt),'The gateway must not downgrade to an older publication');
+ assert.match(currentFeed.version,/^[a-f0-9]{16}$/);
+ const lineResponse=await page.request.get(base+'/api/dataset?file=line%2F72.json&v='+currentFeed.version);
+ assert.equal(lineResponse.status(),200);
+ const example=(await lineResponse.json()).find(r=>r.c.includes('2360')&&String(r.a)==='16'&&String(r.r)==='34120');
+ assert.ok(example,'The shared example has a matching operator, route and stop in the deployed catalog');
+ console.log('PUBLIC REAL VERSIONED LINE',currentFeed.version,example.r,example.a,example.c.length);
  await page.locator('#closeStation').click();
  let realBuses=0;
  async function clickExposedBus(){const index=await page.locator('.bus-pin').evaluateAll(nodes=>{const options=nodes.map((e,i)=>{const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {i,x,y,exposed:x>0&&y>0&&x<innerWidth&&y<innerHeight&&document.elementFromPoint(x,y)?.closest('.bus-pin')===e}}).filter(p=>p.exposed);options.sort((a,b)=>Math.hypot(a.x-innerWidth/2,a.y-innerHeight/2)-Math.hypot(b.x-innerWidth/2,b.y-innerHeight/2));return options[0]?.i??-1});assert.ok(index>=0,'A real bus marker must be visible and clickable without crossing map controls');await page.locator('.bus-pin').nth(index).click({timeout:5000});}

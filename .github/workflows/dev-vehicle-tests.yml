@@ -35,6 +35,7 @@ jobs:
           node tests/archive_contract.cjs
           node tests/national_contract.cjs
           node tests/dataset_refresh.cjs
+          node tests/feed_snapshot.cjs
           node tests/metadata_wait.cjs
           node tests/station_refresh.cjs
           node tests/search_submit.cjs

@@ -1,0 +1,33 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+(async()=>{
+ const {createFeed}=await import('../backend/national/feed.mjs');
+ const shipped=JSON.parse(await fs.readFile('dist/data/version.json','utf8'));
+ const original=Date.parse(shipped.generated_at);
+ assert.ok(Number.isFinite(original));
+ let calls=0,now=original,source=null;
+ const feed=createFeed(async url=>{
+  calls++;
+  if(!source)throw new Error('simulated unavailable publication');
+  if(url.endsWith('/version.json'))return source;
+  if(url.endsWith('/line/72.json?v='+source.version))return [{id:'from-publication'}];
+  throw Error('unknown source file');
+ },{now:()=>now});
+ const [a,b]=await Promise.all([feed.latest(),feed.latest()]);
+ assert.equal(calls,1,'One version check per cold start');
+ assert.equal(a.version,shipped.version);assert.equal(b.version,shipped.version);
+ const routes=await feed.read('line/72.json',a.version);
+ assert.ok(routes.some(r=>r.c.includes('2360')),'Shipped routes can be read when the publication is offline');
+ const remote=shipped.version==='1234567890abcdef'?'2222222222222222':'1234567890abcdef';
+ source={version:remote,generated_at:new Date(original-86400000).toISOString()};
+ now+=61000;assert.equal((await feed.latest()).version,shipped.version);
+ source.generated_at=new Date(original+30000).toISOString();
+ now+=61000;assert.equal((await feed.latest()).version,remote);
+ await assert.rejects(feed.read('line/72.json',shipped.version),e=>e.status===409);
+ assert.deepEqual(await feed.read('line/72.json',remote),[{id:'from-publication'}]);
+ await assert.rejects(feed.read('../version.json',remote),/INVALID_DATASET_REQUEST/);
+ source=null;now+=61000;assert.equal((await feed.latest()).version,shipped.version);
+ await assert.rejects(feed.read('line/72.json',remote),e=>e.status===409);
+ console.log('PASS: bundled Ministry snapshot, outage, rollover, rollback and version isolation with simulated publication');
+})().catch(e=>{console.error(e);process.exitCode=1});
