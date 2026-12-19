@@ -207,10 +207,18 @@ await page.locator('#settingsOpen').click();await page.locator('#systemDetails s
 // Synthetic catalog outage: a single retry recovers the real official dataset without a page reload.
 const retryPage=await browser.newPage({viewport:{width:390,height:844}});let catalogFailed=true;
 await retryPage.route('**/api/dataset?**',route=>{const u=new URL(route.request().url());return catalogFailed&&u.searchParams.get('file')==='catalog.json'?route.fulfill({status:503,contentType:'application/json',body:'{"error":"SYNTHETIC_CATALOG_OUTAGE"}'}):route.continue()});
+await retryPage.route('**/data/catalog.json',route=>catalogFailed?route.fulfill({status:503,body:'blocked'}):route.continue());
 await retryPage.goto(base,{waitUntil:'domcontentloaded'});await retryPage.locator('#dataRetry').waitFor({state:'visible',timeout:40000});
 assert.equal(await retryPage.evaluate(()=>SafeBusNational.state.ready),false);assert.equal(await retryPage.locator('#searchSubmit').isDisabled(),true);await retryPage.evaluate(()=>window.loadingGuardToken='same-document');await retryPage.locator('#placeSearch').fill('72');await retryPage.locator('#placeSearch').press('Enter');await retryPage.waitForTimeout(200);assert.equal(await retryPage.evaluate(()=>window.loadingGuardToken),'same-document','Enter during catalog loading cannot reload the document');catalogFailed=false;await retryPage.locator('#dataRetry').click();
 await retryPage.waitForFunction(()=>SafeBusNational.state.ready,null,{timeout:40000});assert.equal(await retryPage.locator('#dataRetry').isVisible(),false);assert.equal(await retryPage.locator('.leaflet-map-pane').count(),1,'Recovery preserves one map instance');
 console.log('SYNTHETIC CATALOG OUTAGE: retry recovered actual official catalog without reload');await retryPage.close();
+// The remote catalog can fail on a first visit. The packaged catalog and line still work.
+const fallback=await browser.newPage({viewport:{width:360,height:740}});
+await fallback.route('**/api/dataset?**',r=>r.fulfill({status:503,body:'outage'}));
+await fallback.goto(base,{waitUntil:'domcontentloaded'});
+await fallback.waitForFunction(()=>SafeBusNational.state.ready);
+assert.equal(await fallback.evaluate(async()=> (await SafeBusDataset.routesFor('72','2360')).length>0),true);
+await fallback.close();
 assert.deepEqual(errors,[]);
 console.log('PASS: real national address/stop flow plus explicit synthetic combined-map traffic, buses, lines, controls, expired reports, provider failure and responsive screen use');
 }catch(e){if(debugPage){console.log('BROWSER FAILURE GEOMETRY',JSON.stringify(await debugPage.evaluate(()=>{const rect=s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};return {searchValue:document.getElementById('placeSearch').value,searchDisabled:document.getElementById('searchSubmit').disabled,searchHidden:document.getElementById('searchResults').hidden,searchText:document.getElementById('searchResults').textContent,notice:document.getElementById('notice').textContent,popup:rect('.leaflet-popup'),report:rect('.bus-report'),summary:rect('.bus-source summary'),map:rect('#map'),viewport:[innerWidth,innerHeight],center:window.SafeBusNational?.state.map?.getCenter(),popupPanning:window.SafeBusNational?.state.popupPanning,markers:window.SafeBusNational?.state.markers.size}})));await debugPage.screenshot({path:(process.env.DEV_BASE_URL?'dev-public-':'dev-national-')+'failure.png'});}throw e;}finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r))}})().catch(e=>{console.error(e);process.exitCode=1});
