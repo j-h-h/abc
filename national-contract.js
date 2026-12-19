@@ -23,7 +23,10 @@
   const incoming=station(raw,stopCode,{now});
   if(raw.partial!==true||!fresh(raw.sourceResponseAt,now)||!previous||String(previous.stopCode)!==String(stopCode)||previous.catalogVersion!==raw.catalogVersion)return {...incoming,retainedVehicleCount:0};
   let prior;try{prior=station(previous,stopCode,{now});}catch{return {...incoming,retainedVehicleCount:0};}
-  const merged=vehicles([...prior.vehicles,...incoming.vehicles],{now,stopCode}),incomingIds=new Set(incoming.vehicles.map(v=>v.id)),routes=new Map();
+  const identity=v=>JSON.stringify([v.operatorRef,v.routeId,v.tripId,v.vehicleRef].map(String));
+  const withdrawn=new Set((Array.isArray(raw.unverified)?raw.unverified:[]).filter(r=>r?.reason==='WITHDRAWN'&&String(r.stopCode)===String(stopCode)&&fresh(r.sourceObservedAt,now)).map(identity));
+  const retained=prior.vehicles.filter(v=>!withdrawn.has(identity(v)));
+  const merged=vehicles([...retained,...incoming.vehicles],{now,stopCode}),incomingIds=new Set(incoming.vehicles.map(v=>v.id)),routes=new Map();
   for(const r of [...prior.routes,...incoming.routes])routes.set(JSON.stringify([String(r.operatorRef),String(r.routeId),String(r.line),r.headsign||null]),r);
   return {...incoming,routes:[...routes.values()],vehicles:merged,retainedVehicleCount:merged.filter(v=>!incomingIds.has(v.id)).length};
  }

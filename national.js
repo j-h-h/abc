@@ -247,7 +247,7 @@
   drawSelected();renderLineChoices();
   state.map.setView([s.lat,s.lon],Math.max(16,state.map.getZoom()),{animate:false});
   renderStops();
-  const update=refreshStation();
+  const update=refreshStation(true);
   if(filter)await selectLine(filter.line,filter.routeId,filter.operatorRef,filter.shapeId);
   await update;
  }
@@ -258,10 +258,37 @@
   drawSelected();renderStops();renderBuses();state.shortcuts?.update();
   if(reload)refreshArea();
  }
- async function refreshStation(){if(!state.station)return;const revision=state.revision,request=++state.stationRequest,code=state.station.code;stationController?.abort();stationController=new AbortController();state.busy=true;renderArrivals();renderBuses();$('stationRefresh').disabled=true;
-  try{const raw=await json('./api/national?kind=station&stopCode='+encodeURIComponent(code),stationController.signal);if(revision!==state.revision||request!==state.stationRequest)return;state.retryStationAt=0;state.stationData=N.mergeStation(state.stationData,raw,code);state.stationError=null;renderLineChoices();$('stationUpdated').textContent=N.fresh(raw.sourceResponseAt,Date.now())?'מקור '+new Date(raw.sourceResponseAt).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):'מקור ישן';$('stationCoverage').textContent=raw.partial?'כיסוי חלקי':D.linesAt(code).length+' קווים';$('stationCoverage').hidden=!raw.partial;}
-  catch(e){if(e.name==='AbortError'||revision!==state.revision||request!==state.stationRequest)return;state.retryStationAt=e.retryAt||0;state.stationError=e.message;state.stationData=state.stationData?{...state.stationData,arrivals:[]}:null;$('stationUpdated').textContent='לא זמין';$('stationCoverage').hidden=true;}
-  finally{if(revision===state.revision&&request===state.stationRequest){state.busy=false;$('stationRefresh').disabled=false;renderArrivals();renderBuses()}}
+ async function refreshStation(newSelection=false){
+  if(!state.station)return;
+  const revision=state.revision,request=++state.stationRequest,code=state.station.code;
+  stationController?.abort();
+  stationController=new AbortController();
+  const {signal}=stationController;
+  const current=()=>revision===state.revision&&request===state.stationRequest&&!signal.aborted;
+  state.busy=true;renderArrivals();renderBuses();$('stationRefresh').disabled=true;
+  try{
+   // Immediate map and route, short grace period before contacting a rate-limited provider.
+   if(newSelection){
+    await new Promise(resolve=>setTimeout(resolve,280));
+    if(!current())return;
+   }
+   const raw=await json('./api/national?kind=station&stopCode='+encodeURIComponent(code),signal);
+   if(!current())return;
+   state.retryStationAt=0;
+   state.stationData=N.mergeStation(state.stationData,raw,code);state.stationError=null;
+   renderLineChoices();
+   $('stationCoverage').textContent=raw.partial?'כיסוי חלקי':D.linesAt(code).length+' קווים';
+   $('stationCoverage').hidden=!raw.partial;
+  }catch(e){
+   if(e.name==='AbortError'||!current())return;
+   state.retryStationAt=e.retryAt||0;state.stationError=e.message;
+   state.stationData=state.stationData?{...state.stationData,arrivals:[]}:null;
+   $('stationUpdated').textContent='לא זמין';$('stationCoverage').hidden=true;
+  }finally{
+   if(current()){
+    state.busy=false;$('stationRefresh').disabled=false;renderArrivals();renderBuses();
+   }
+  }
  }
  function currentBBox(){const b=state.map.getBounds();return [Math.max(34,b.getWest()),Math.max(29,b.getSouth()),Math.min(36,b.getEast()),Math.min(34,b.getNorth())].map(n=>Number(n.toFixed(5)))}
  async function refreshArea(){if(state.station||!state.showBuses)return;let bbox=currentBBox(),following=false;const tooWide=bbox[2]-bbox[0]>.4||bbox[3]-bbox[1]>.4;if(tooWide&&(state.openVehicleId||state.previewFilter)){const rows=N.vehicles(state.areaData?.vehicles||[]),v=rows.find(v=>v.id===state.openVehicleId)||rows.find(routeVisible);if(v){bbox=[Math.max(34,v.lon-.06),Math.max(29,v.lat-.06),Math.min(36,v.lon+.06),Math.min(34,v.lat+.06)].map(n=>Number(n.toFixed(5)));following=true;}else if(state.previewFilter&&state.previewRoutes?.length){const seq=previewFeatures()[0].properties.stopSequence,mid=seq[Math.floor(seq.length/2)];bbox=[mid.lon-.09,mid.lat-.09,mid.lon+.09,mid.lat+.09].map(n=>Number(n.toFixed(5)));following=true;}else if(state.areaBBox){bbox=state.areaBBox;following=true;}}if(bbox[2]-bbox[0]>.4||bbox[3]-bbox[1]>.4||bbox[0]>=bbox[2]||bbox[1]>=bbox[3]){areaController?.abort();state.areaRevision++;state.areaData=null;state.areaBBox=null;state.busy=false;state.areaError=null;coverage('חפש מקום או הגדל את המפה');renderBuses();return;}

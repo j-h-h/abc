@@ -8,18 +8,20 @@ export function matchVisit(item,routes,stopCode){
  return routes.find(r=>String(item.stop_code)===String(stopCode)&&String(item.line_id||item.route_id)===r.routeId&&String(item.line_name)===r.line&&String(item.operator_id)===r.operatorRef&&r.stops.some(s=>s.code===String(stopCode))&&String(item.destination_id)===r.stops.at(-1).code)||null;
 }
 export function normalizeCurlbus(raw,{stopCode,routes,now=Date.now(),retrievedAt=new Date(now).toISOString()}){
- if(!raw||typeof raw.visits!=='object'||!Array.isArray(raw.visits[stopCode]))throw Error('INVALID_CURLBUS_SCHEMA');
+ if(!Array.isArray(raw?.visits?.[stopCode]))throw Error('INVALID_CURLBUS_SCHEMA');
  if(raw.errors?.length)throw Error('SIRI_PROVIDER_ERROR');
  const responseAt=iso(raw.timestamp),items=raw.visits[stopCode],arrivals=[],unverified=[],vehicles=[];
  for(const item of items){
+  if(!item)continue;
   const route=matchVisit(item,routes,stopCode);if(!route)continue;
   const sourceObservedAt=iso(item.timestamp),candidateArrivalAt=iso(item.eta),etaMs=candidateArrivalAt?Date.parse(candidateArrivalAt):NaN;
-  const current=fresh(sourceObservedAt,now)&&fresh(responseAt,now),usable=current&&etaMs>=now-60000&&etaMs<=now+3*3600000&&!['cancelled','noReport'].includes(item.status);
+  const withdrawn=/^(?:cancelled|canceled|noreport)$/i.test(String(item.status||'').trim());
+  const current=fresh(sourceObservedAt,now)&&fresh(responseAt,now),usable=current&&etaMs>=now-60000&&etaMs<=now+3*3600000&&!withdrawn;
   const ref=item.vehicle_ref==null?null:String(item.vehicle_ref),trip=item.trip_id==null?null:String(item.trip_id),operatorRef=String(item.operator_id);
   const base={source:'mot-siri-via-curlbus',routeId:route.routeId,line:route.line,stopCode:String(stopCode),operatorRef,siriDirectionRef:String(item.direction_id??''),gtfsDirectionId:route.gtfsDirectionId,directionVerified:true,directionEvidence:'exact-line-ref+operator+stop-sequence+destination',vehicleRef:ref,vehicleKey:vehicleKey(operatorRef,ref),tripId:trip,sourceObservedAt,sourceResponseAt:responseAt,retrievedAt,sourceAgeSeconds:ageSeconds(sourceObservedAt,now),reportedArrivalAt:usable?candidateArrivalAt:null,unverifiedArrivalAt:usable?null:candidateArrivalAt,scheduledArrivalAt:null,originAimedDepartureAt:iso(item.departed),realtime:usable,etaKind:usable?'reported-live':'unverified-source-value',confidence:usable?'source-fresh-route-verified':'unverified',trafficAlreadyIncluded:'unknown-assume-possible',computedArrivalAt:null,appliedTrafficDelaySeconds:0};
-  if(usable)arrivals.push({...base,minutes:Math.max(0,(etaMs-now)/60000)});else unverified.push({...base,reason:current?'ETA_OUT_OF_RANGE_OR_CANCELLED':'STALE_OR_INVALID_SOURCE_TIME'});
+  if(usable)arrivals.push({...base,minutes:Math.max(0,(etaMs-now)/60000)});else unverified.push({...base,reason:withdrawn?'WITHDRAWN':current?'ETA_OUT_OF_RANGE':'STALE_OR_INVALID_SOURCE_TIME'});
   const loc=item.location,lat=loc?.lat==null?null:Number(loc.lat),lon=loc?.lon==null?null:Number(loc.lon);
-  if(!current||!coordOK([lon,lat])||!ref||!trip)continue;
+  if(withdrawn||!current||!coordOK([lon,lat])||!ref||!trip)continue;
   const p=projectPoint([lon,lat],indexLine(route.coordinates));if(!p||p.distance>140||p.ambiguous)continue;
   vehicles.push({id:'mot-siri:'+operatorRef+':'+trip,vehicleRef:ref,vehicleKey:base.vehicleKey,operatorRef,tripId:trip,routeId:route.routeId,line:route.line,lat,lon,bearing:null,speedKmh:null,source:base.source,sourceObservedAt,sourceResponseAt:responseAt,positionReportedAt:sourceObservedAt,gpsMeasuredAt:null,gpsFreshnessVerified:false,clockType:'source-report',retrievedAt,directionVerified:true,directionEvidence:base.directionEvidence,positionRouteOffsetMeters:p.offset,positionDistanceFromRouteMeters:p.distance,reportedArrivalAt:base.reportedArrivalAt});
  }

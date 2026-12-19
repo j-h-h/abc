@@ -21,7 +21,7 @@ const http=require('node:http'),fs=require('node:fs/promises'),path=require('nod
   const p=page=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/New_York',hasTouch:true});
   p.setDefaultTimeout(6000);
   p.on('pageerror',e=>errors.push(e.message));
-  let frame=null,delay=false,resolveStop;
+  let frame=null,delay=false,resolveStop,started;
   const historyCalls=[];
   await p.addInitScript(()=>{
    window.shared=null;
@@ -33,7 +33,7 @@ const http=require('node:http'),fs=require('node:fs/promises'),path=require('nod
    if(url.pathname==='/api/dataset')return route.fulfill({contentType:'application/json',path:path.join(base,'data',q.get('file'))});
    if(url.pathname==='/api/national'){
     if(q.get('kind')==='area')return route.fulfill({json:{schemaVersion:1,vehicles:[],bbox:q.get('bbox').split(',').map(Number)}});
-    if(delay)await new Promise(r=>resolveStop=r);
+    if(delay)await new Promise(r=>{resolveStop=r;started()});
     return route.fulfill({json:frame||{schemaVersion:1,arrivals:[],vehicles:[],routes:[],stopCode:q.get('stopCode')}});
    }
    if(url.pathname==='/api/traffic')return route.fulfill({json:{state:'coverage-unavailable',available:false}});
@@ -57,7 +57,7 @@ const http=require('node:http'),fs=require('node:fs/promises'),path=require('nod
   const ref=data.find(r=>r.c.includes('2360'));
   await p.goto(root+'/?stop=2360&line=72&operatorRef='+ref.a+'&routeId='+ref.r);
   await ready();
-  await p.waitForFunction(()=>SafeBusApp.state.route?.properties.line==='72');
+  await p.waitForFunction(()=>SafeBusApp.state.route?.properties.line==='72'&&!SafeBusNational.state.busy);
   const identity=await p.evaluate(()=>{
    const r=SafeBusApp.state.route.properties,s=SafeBusNational.state.station;
    return {line:r.line,routeId:String(r.routeId),operatorRef:String(r.agencyId),lat:s.lat,lon:s.lon,headsign:r.headsign};
@@ -112,10 +112,12 @@ const http=require('node:http'),fs=require('node:fs/promises'),path=require('nod
   await p.fill('#findStop','2360');
   assert.ok(await p.locator('[data-route-stop="2360"]').count()>0);
   await snap('route');
+  const waiting=new Promise(resolve=>started=resolve);
   delay=true;
   await p.locator('[data-route-stop="2360"]').first().click();
   await p.waitForFunction(()=>SafeBusNational.state.busy&&SafeBusApp.state.route?.properties.line==='72');
   assert.equal(await p.locator('#stationLineSelect').inputValue(),'72','slow ETA requests must not delay route filtering');
+  await Promise.race([waiting,p.waitForTimeout(2500)]);assert.ok(resolveStop);
   delay=false;resolveStop();
   await p.waitForFunction(()=>!SafeBusNational.state.busy);
   await p.goto(root);await ready();await p.click('#favoritesOpen');

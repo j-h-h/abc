@@ -26,6 +26,8 @@ const {decodePolyline}=await import('../backend/national/geometry.mjs');function
 const shape=encode([[34.79,32.08],[34.8,32.09],[34.81,32.1]]);assert.equal(decodePolyline(shape).length,3);const station='20000',catalog={schema:2,stops:{[station]:[32.08,34.79,'תל אביב'],30000:[32.1,34.81,'יעד']},served:{[station]:['5','18']}};
 const source={timestamp:new Date(now-1000).toISOString(),visits:{[station]:['5','18'].map((line,i)=>({stop_code:station,line_name:line,line_id:String(101+i),operator_id:15,destination_id:'30000',timestamp:new Date(now-5000).toISOString(),eta:new Date(now+300000).toISOString(),vehicle_ref:'v'+i,trip_id:'t'+i,location:{lat:32.09,lon:34.8}}))}};
 const calls=[],p=createNationalProviders({now:()=>now,fetchImpl:async url=>{calls.push(url);if(url.endsWith('version.json'))return Response.json({version:'0123456789abcdef'});if(url.includes('catalog.json'))return Response.json(catalog);if(url.includes('curlbus.app'))return Response.json(source);const m=/line\/(5|18)\.json/.exec(url);if(m)return Response.json([{r:m[1]==='5'?'101':'102',a:15,d:0,c:[station,'30000'],x:shape,h:'יעד'}]);throw Error('unexpected '+url)}});
+await assert.rejects(p.station('987654'),/UNKNOWN_STOP/);
+assert.ok(!calls.some(url=>url.includes('curlbus.app')),'Unknown stops must not take provider capacity');
 const data=await p.station(station);assert.equal(data.arrivals.length,2,'Every reported line at a national station is matched');assert.equal(data.vehicles.length,2);assert.equal(N.station(data,station,{now}).arrivals.length,2);assert.equal(N.station({...data,arrivals:[{...data.arrivals[0],operatorRef:3}]},station,{now}).arrivals.length,0);assert.throws(()=>N.station(data,'99999',{now}));
 assert.equal(N.station({...data,sourceResponseAt:new Date(now+60000).toISOString()},station,{now}).vehicles.length,0,'Future source frame must clear its vehicles');
 const old=global.fetch;let requests=0;global.fetch=async()=>{requests++;throw Error('should not fetch')};try{for(const [file,query]of [['national','kind=area&bbox=34,29,36,34'],['national','kind=station&stopCode=20000&url=https://bad.example'],['search','q=x'],['dataset','file=../secrets'],['dataset','file=version.json&url=https://bad.example']]){const {GET}=await import('../api/'+file+'.mjs');assert.equal((await GET(new Request('https://example.com/api/'+file+'?'+query))).status,400);}const {GET}=await import('../api/traffic.mjs');assert.equal((await GET(new Request('https://example.com/api/traffic?kind=status'))).status,200);assert.equal((await GET(new Request('https://example.com/api/traffic?z=14&x=1&y=1'))).status,503);assert.equal(requests,0)}finally{global.fetch=old}
@@ -53,6 +55,14 @@ assert.equal(N.arrivalKey({...savedRoute,vehicleRef:'v',tripId:'t',reportedArriv
 assert.notEqual(N.arrivalKey({...savedRoute,vehicleRef:'v',tripId:'t'}),N.arrivalKey({...savedRoute,vehicleRef:'v',tripId:'other'}));
 
 const partial={...data,partial:true,arrivals:[data.arrivals[0]],vehicles:[data.vehicles[0]],routes:[data.routes[0]]};
+const {normalizeCurlbus}=await import('../backend/national/transit.mjs');
+for(const status of ['cancelled','Canceled','noReport']){
+ const withdrawn=normalizeCurlbus({...source,visits:{[station]:source.visits[station].map(v=>({...v,status}))}},
+  {stopCode:station,routes:data.routes.map(r=>({...r,stops:[{code:station},{code:'30000'}]})),now});
+ assert.equal(withdrawn.vehicles.length,0);assert.equal(withdrawn.arrivals.length,0);
+ assert.equal(withdrawn.unverified.length,2);
+ assert.equal(N.mergeStation(data,{...withdrawn,partial:true,routes:data.routes,catalogVersion:data.catalogVersion},station,{now}).vehicles.length,0,'Withdrawn trips cannot return through partial retention');
+}
 const combined=N.mergeStation(data,partial,station,{now});
 assert.equal(combined.vehicles.length,2,'Partial station retains missing but fresh original observations');
 assert.equal(combined.retainedVehicleCount,1);

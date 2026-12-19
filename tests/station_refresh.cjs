@@ -1,13 +1,14 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../national.js'),'utf8');
-const body=source.slice(source.indexOf('async function refreshStation(){'),source.indexOf(' function currentBBox(){'));
-const pending=[],elements={},state={station:{code:'23014'},revision:1,stationRequest:0},context={state,AbortController,Date,encodeURIComponent,
+const body=source.slice(source.indexOf('async function refreshStation('),source.indexOf(' function currentBBox(){'));
+const pending=[],elements={},state={station:{code:'23014'},revision:1,stationRequest:0},context={state,AbortController,Date,encodeURIComponent,setTimeout,
  json:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),N:{mergeStation:(previous,r,code)=>({...r,code}),fresh:()=>true},D:{linesAt:()=>['1']},
  $:id=>elements[id]||(elements[id]={}),renderArrivals(){},renderBuses(){},renderLineChoices(){},stationController:null};
 vm.createContext(context);vm.runInContext(body+';this.refresh=refreshStation',context);
 (async()=>{
- const a=context.refresh(),b=context.refresh();
+ const early=context.refresh(true),a=context.refresh(),b=context.refresh();
+ await early;assert.equal(pending.length,2,'A superseded selection must not contact the source');
  pending[0].reject(Object.assign(new Error('aborted'),{name:'AbortError'}));await a;
  assert.equal(state.busy,true,'Aborted old request cannot clear the new request busy state');
  assert.equal(elements.stationRefresh.disabled,true);

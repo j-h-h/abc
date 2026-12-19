@@ -47,9 +47,11 @@ export function createNationalProviders({fetchImpl=fetch,now=Date.now,bundled=fe
  const feed=createFeed(json,{bundled,now});
  async function catalog(){const version=await feed.latest();const data=await feed.read('catalog.json',version.version);if(data.schema!==2||!data.stops||!data.served)throw new SourceError('INVALID_CATALOG');return {data,version:version.version}}
  async function station(stopCode){
-  const [{data,version},raw]=await Promise.all([catalog(),json(ROOT.curlbus+stopCode,{ttl:20000})]);if(!data.stops[stopCode])throw new SourceError('UNKNOWN_STOP',404);
+  const {data,version}=await catalog();
+  if(!Object.hasOwn(data.stops,stopCode))throw new SourceError('UNKNOWN_STOP',404);
+  const raw=await json(ROOT.curlbus+stopCode,{ttl:20000});
   if(!Array.isArray(raw?.visits?.[stopCode]))throw new SourceError('INVALID_STATION_SOURCE');
-  const allowed=new Set(data.served[stopCode]||[]),current=raw.visits[stopCode].filter(v=>fresh(raw.timestamp,now())&&fresh(v.timestamp,now())&&String(v.stop_code)===stopCode),lines=[...new Set(current.map(v=>String(v.line_name)).filter(l=>allowed.has(l)))];let cursor=0;const routes=[],errors=[];
+  const allowed=new Set(data.served[stopCode]||[]),current=raw.visits[stopCode].filter(v=>v&&fresh(raw.timestamp,now())&&fresh(v.timestamp,now())&&String(v.stop_code)===stopCode),lines=[...new Set(current.map(v=>String(v.line_name)).filter(l=>allowed.has(l)))];let cursor=0;const routes=[],errors=[];
   await Promise.all(Array.from({length:Math.min(2,lines.length)},async()=>{while(cursor<Math.min(lines.length,40)){const line=lines[cursor++];try{const rs=await feed.read('line/'+line+'.json',version);if(!Array.isArray(rs))throw new SourceError('INVALID_ROUTES');for(const r of rs){if(!r.c?.includes(stopCode))continue;try{const stops=r.c.map(code=>{const s=data.stops[code];if(!s)throw Error();return {code:String(code),lat:s[0],lon:s[1],name:s[2]}});const coordinates=decodePolyline(r.x);routes.push({routeId:String(r.r),line,operatorRef:String(r.a),gtfsDirectionId:String(r.d),headsign:r.h||stops.at(-1).name,coordinates,stops});}catch{}}}catch(e){errors.push({line,error:e.message})}}}));
   const normalized=normalizeCurlbus(raw,{stopCode,routes,now:now(),retrievedAt:new Date(now()).toISOString()});
   const unmatched=current.some(v=>!routes.some(r=>r.routeId===String(v.line_id||v.route_id)&&r.operatorRef===String(v.operator_id)&&r.line===String(v.line_name)&&r.stops.at(-1).code===String(v.destination_id)));
@@ -60,7 +62,7 @@ export function createNationalProviders({fetchImpl=fetch,now=Date.now,bundled=fe
    const q=new URLSearchParams({limit:'500',order_by:'recorded_at_time desc,id desc',recorded_at_time_from:new Date(end-180000).toISOString(),recorded_at_time_to:new Date(end).toISOString(),lon__greater_or_equal:bbox[0],lat__greater_or_equal:bbox[1],lon__lower_or_equal:bbox[2],lat__lower_or_equal:bbox[3]});
   let primary=null,sourceError=null;try{const rows=await json(ROOT.stride+'siri_vehicle_locations/list?'+q,{ttl:15000,timeout:4500,maxBytes:1800000});primary={...normalizeArea(rows,bbox,now()),truncated:rows.length===500};}catch(e){sourceError=e.message}
   if(primary?.vehicles.length)return {schemaVersion:1,bbox,retrievedAt:new Date(now()).toISOString(),...primary,partial:primary.truncated,coverage:'source-reports-in-viewport',sampledStopCodes:[]};
-  // A bounded fallback checks actual all-line reports at distributed nearby stops.
+  // A bounded fallback checks actual all-line reports at one nearby stop.
   const {data}=await catalog(),center=[(bbox[0]+bbox[2])/2,(bbox[1]+bbox[3])/2],candidates=Object.entries(data.stops).filter(([code,s])=>data.served[code]?.length&&s[1]>=bbox[0]&&s[1]<=bbox[2]&&s[0]>=bbox[1]&&s[0]<=bbox[3]).sort((a,b)=>Math.hypot(a[1][1]-center[0],a[1][0]-center[1])-Math.hypot(b[1][1]-center[0],b[1][0]-center[1]));
   // A pan should never trigger three competing station requests. Reserve capacity for explicit selections.
   const chosen=[];

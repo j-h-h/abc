@@ -42,6 +42,18 @@ assert.throws(()=>L.normalize({...raw,stopCode:'9999'},selection,{now}));
  vm.createContext(appContext);vm.runInContext(fs.readFileSync(path.join(root,'core.js'),'utf8'),appContext);vm.runInContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),appContext);
  const app=appWindow.SafeBusApp;app.state.route={properties:{routeId:'34120',agencyId:'16',headsign:'רמות'}};
  const payload=await app.getArrivals();assert.equal(payload.arrivals.length,1);assert.equal(app.state.sourceUsed,'SIRI דרך LIVE-WORK');
- assert.ok(fs.readFileSync(path.join(root,'sw.js'),'utf8').includes("u.pathname.includes('/api/')"),'Service worker excludes all live API responses from offline cache');
+ const listeners={},scope='https://example.org/buses/';
+ const worker={registration:{scope},addEventListener:(type,fn)=>listeners[type]=fn};
+ const cache={match:async()=>undefined};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'sw.js'),'utf8'),{self:worker,caches:{open:async()=>cache},URL,fetch:async()=>new Response('shell')});
+ const intercepted=file=>{
+  let handled=false;
+  listeners.fetch({request:{method:'GET',url:new URL(file,scope).href},respondWith(){handled=true}});
+  return handled;
+ };
+ for(const url of ['api/live?kind=history','api/national?kind=station','api/dataset?file=version.json','data/version.json','https://example.org/outside/','app.js?v=old']){
+  assert.equal(intercepted(url),false,'Service worker must ignore '+url);
+ }
+ for(const url of ['?stop=2360','app.js?v=DEV-10.0.0','vendor/leaflet.js'])assert.equal(intercepted(url),true,url);
  console.log('PASS: source clock, route/operator/direction contract, fixed WORK gateway and automatic DEV integration');
 })().catch(e=>{console.error(e);process.exitCode=1});
