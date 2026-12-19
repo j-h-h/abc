@@ -42,6 +42,8 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.56.1
           npx playwright install --with-deps chromium
+      - name: Verify saved journeys, archived reports and offline reload
+        run: node tests/journey_browser.cjs
       - name: Verify nationwide browser, address search and combined map
         run: node tests/dev_national_browser.cjs
       - name: Save DEV browser screenshots

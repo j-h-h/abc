@@ -107,6 +107,13 @@
   }
   $('nearbyOpen').onclick=()=>show('near');
   $('favoritesOpen').onclick=()=>show('saved');
+  for(const ctrl of [$('nearbyOpen'),$('favoritesOpen')]){
+   ctrl.onkeydown=e=>{
+    if(ctrl.getAttribute('aria-expanded')!=='true')return;
+    if(e.key==='Escape'){e.preventDefault();hideSearch();}
+    if(e.key==='ArrowDown'){e.preventDefault();state.searchResults[0]?.focus();}
+   };
+  }
   for(const prefix of ['station','route']){
    $(prefix+'Favorite').onclick=toggle;
    $(prefix+'Share').onclick=share;

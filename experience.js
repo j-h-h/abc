@@ -3,11 +3,11 @@
  const $=id=>document.getElementById(id),C=root.SafeBusCore;
  let markerIds=[],lastState=null,focusBeforePanel=null;
  const esc=x=>String(x??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
- function marker(v,line,history,now=Date.now()){
+ function marker(v,line,history,now=Date.now(),compact=false){
   const age=C.gpsAge(v.observed_at,now),old=age>180;
   const bearing=typeof v.bearing==='number'&&Number.isFinite(v.bearing)&&!old&&v.bearing>=0&&v.bearing<=360?v.bearing%360:null;
   const arrow=bearing===null?'':'<span class="bus-heading" style="transform:rotate('+bearing+'deg)" aria-hidden="true"><svg viewBox="0 0 52 52"><path d="M26 1 19 13h14Z" fill="currentColor" stroke="white" stroke-width="1.8" stroke-linejoin="round"/><path d="M26 12v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>';
-  return '<div class="bus-marker '+(old?'reported-old':'')+' '+(history?.recurrent?'recurrent':'')+'">'+arrow+'<span class="bus-face" aria-hidden="true"></span><span class="bus-marker-label">'+(history?.recurrent?'⚠ ':'')+(line==='?'?'?':esc(line))+'<small>'+(old?'מיקום אחרון · ':'דיווח לפני ')+esc(C.ageText(age))+'</small></span></div>';
+  return '<div class="bus-marker '+(old?'reported-old':'')+' '+(history?.recurrent?'recurrent':'')+'">'+arrow+'<span class="bus-face" aria-hidden="true"></span><span class="bus-marker-label">'+(history?.recurrent?'⚠ ':'')+(line==='?'?'?':esc(line))+(compact?'':'<small>'+(old?'מיקום אחרון · ':'דיווח לפני ')+esc(C.ageText(age))+'</small>')+'</span></div>';
  }
  function trafficUrl(state){
   const p=state?.stopMarker?.getLatLng?.()||state?.map?.getCenter?.()||{lat:31.733251,lng:35.187968};

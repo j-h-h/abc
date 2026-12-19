@@ -45,11 +45,14 @@
   const deck=$('controlDeck')?.getBoundingClientRect(),panel=!$('stationDock').hidden?$('stationDock'):!$('routePreview').hidden?$('routePreview'):null;
   document.documentElement.style.setProperty('--deck-bottom',Math.ceil(deck?.bottom||170)+'px');document.documentElement.style.setProperty('--bottom-panel-height',root.innerWidth<=700&&panel?Math.ceil(height-panel.getBoundingClientRect().top)+'px':'0px');
   const results=$('searchResults'),bottom=$('searchForm').getBoundingClientRect().bottom;results.style.maxHeight=Math.max(100,height-bottom-14)+'px';
-  if(state.map){const container=state.map.getContainer(),size=state.map.getSize();if(container.clientWidth!==size.x||container.clientHeight!==size.y)state.map.invalidateSize({pan:false,debounceMoveend:true});for(const m of state.markers.values()){configurePopup(m);if(m.isPopupOpen())updateOpenPopup(m);}}
+  if(state.map){const container=state.map.getContainer(),size=state.map.getSize();if(container.clientWidth!==size.x||container.clientHeight!==size.y)state.map.invalidateSize({pan:false,debounceMoveend:true});for(const m of state.markers.values())if(m.isPopupOpen())updateOpenPopup(m);}
  }
- function busReport(){
-  const report=document.createElement('div');report.className='bus-report';
-  report.innerHTML='<strong data-bus-label></strong><div class="bus-destination"><small data-destination-label></small><span data-bus-destination></span></div><div class="bus-reading"><span data-bus-speed></span><small data-report-age></small></div><div class="bus-actions"><button type="button" data-bus-route>הצגת מסלול</button><button type="button" class="archive-link" data-vehicle-history>היסטוריית רכב</button></div><details class="bus-source"><summary>פרטי מקור</summary><dl data-source-fields></dl><p>מיקום ומהירות מדיווח המקור; זמן GPS עצמאי חסר.</p></details>';
+ function busReport(m){
+  const report=m._reportElement;
+  if(!report.hasChildNodes())
+  report.innerHTML='<strong data-bus-label></strong><div class="bus-destination"><small data-destination-label></small><span data-bus-destination></span></div><div class="bus-reading"><span data-bus-speed></span><small data-report-age></small></div><div class="bus-actions"><button type="button" data-bus-route>הצגת מסלול</button><button type="button" class="archive-link" data-vehicle-history>היסטוריית רכב</button></div><details class="bus-source"><summary>פרטי מקור</summary><dl data-source-fields></dl><p>המיקום והמהירות נמסרו בדיווח המקור. אין זמן GPS עצמאי.</p></details>';
+  configurePopup(m);
+  updateBusReport(report,m._vehicle,m._meta);
   return report;
  }
  function updateBusReport(report,v,meta){
@@ -61,19 +64,19 @@
   const source=report.querySelector('[data-source-fields]');if(source.innerHTML!==html)source.innerHTML=html;
  }
  function updateOpenPopup(m){const report=m._reportElement,focus=document.activeElement,restore=report.contains(focus),scroll=report.scrollTop;m.getPopup().update();report.scrollTop=scroll;if(restore&&focus.isConnected)focus.focus({preventScroll:true});}
- function renderBuses(){const list=state.showBuses?visibleVehicles():[],visible=new Set();for(const v of list){const meta=N.routeMeta(v,state.stationData?.routes,state.indexVersion===D.version()?state.index:{}),label=v.line?'קו '+v.line:'רכב מדווח',html=root.SafeBusExperience.marker(v,v.line||'?',null),icon=L.divIcon({className:'bus-pin',html,iconSize:[44,44],iconAnchor:[22,22]}),destination=meta?.headsign||'חסר',title=label+(destination==='חסר'?'':(v.directionVerified?' · ל־':' · מסלול ל־')+destination);
+ function renderBuses(){const list=state.showBuses?visibleVehicles():[],visible=new Set();for(const v of list){const meta=N.routeMeta(v,state.stationData?.routes,state.indexVersion===D.version()?state.index:{}),label=v.line?'קו '+v.line:'רכב מדווח',html=root.SafeBusExperience.marker(v,v.line||'?',null,Date.now(),true),icon=()=>L.divIcon({className:'bus-pin',html,iconSize:[44,44],iconAnchor:[22,22]}),destination=meta?.headsign||'חסר',title=label+(destination==='חסר'?'':(v.directionVerified?' · ל־':' · מסלול ל־')+destination);
    visible.add(v.id);let m=state.markers.get(v.id);
    if(!m){
-    const report=busReport();updateBusReport(report,v,meta);
-    m=L.marker([v.lat,v.lon],{icon,title,zIndexOffset:300,autoPanOnFocus:false}).addTo(busesLayer).bindPopup(report,{maxWidth:300,autoPanPaddingTopLeft:[12,178],autoPanPaddingBottomRight:[12,44]});
-    m._markerHtml=html;m._reportElement=report;
-    m.on('popupopen',()=>{state.openVehicleId=v.id;$('nationalApp').dataset.busOpen='true';m.setZIndexOffset(1000);m.getElement()?.classList.add('is-selected');m.getElement()?.setAttribute('aria-expanded','true')});m.on('popupclose',()=>{if(state.openVehicleId===v.id){state.openVehicleId=null;delete $('nationalApp').dataset.busOpen;}m.setZIndexOffset(300);m.getElement()?.classList.remove('is-selected');m.getElement()?.setAttribute('aria-expanded','false');queueMicrotask(renderBuses)});state.markers.set(v.id,m);configurePopup(m);
+    const report=document.createElement('div');report.className='bus-report';
+    m=L.marker([v.lat,v.lon],{icon:icon(),title,zIndexOffset:300,autoPanOnFocus:false}).addTo(busesLayer).bindPopup(()=>busReport(m),{maxWidth:300,autoPanPaddingTopLeft:[12,178],autoPanPaddingBottomRight:[12,44]});
+    m._markerHtml=html;m._reportElement=report;m._vehicle=v;m._meta=meta;
+    m.on('popupopen',()=>{state.openVehicleId=v.id;$('notice').hidden=true;$('nationalApp').dataset.busOpen='true';m.setZIndexOffset(1000);m.getElement()?.classList.add('is-selected');m.getElement()?.setAttribute('aria-expanded','true')});m.on('popupclose',()=>{if(state.openVehicleId===v.id){state.openVehicleId=null;delete $('nationalApp').dataset.busOpen;}m.setZIndexOffset(300);m.getElement()?.classList.remove('is-selected');m.getElement()?.setAttribute('aria-expanded','false');queueMicrotask(renderBuses)});state.markers.set(v.id,m);
    }else {
     // Keep the same popup, details state and action buttons while adopting the newest validated source report.
-    configurePopup(m);updateBusReport(m._reportElement,v,meta);m.options.title=title;m.getElement()?.setAttribute('title',title);
+    m._vehicle=v;m._meta=meta;m.options.title=title;m.getElement()?.setAttribute('title',title);
     if(m._markerHtml!==html){
      const focused=m.getElement()===document.activeElement;
-     m.setIcon(icon);m._markerHtml=html;
+     m.setIcon(icon());m._markerHtml=html;
      if(focused)m.getElement()?.focus({preventScroll:true});
     }
     const pos=m.getLatLng();
@@ -249,7 +252,7 @@
   await update;
  }
  function closeStation(reload=true){
-  clearPreview();stationController?.abort();state.revision++;state.stationRequest++;state.map.closePopup();
+  cancelSearch();hideSearch();clearPreview();stationController?.abort();state.revision++;state.stationRequest++;state.map.closePopup();
   Object.assign(state,{station:null,stationData:null,stationError:null,line:null,routeId:null,operatorRef:null,busy:false});
   clearTimeout(arrivalExpiryTimer);root.SafeBusApp.clearSelection();$('stationDock').hidden=true;
   drawSelected();renderStops();renderBuses();state.shortcuts?.update();
@@ -414,8 +417,8 @@
   try{const p=JSON.parse(localStorage.getItem('eifo-national-map')||'null');if(p&&C.validCoord(p.lat,p.lon)&&p.zoom>=7&&p.zoom<=19)state.map.setView([p.lat,p.lon],p.zoom,{animate:false})}catch{}
 
   $('searchClear').onclick=()=>{state.searchRevision++;searchController?.abort();$('searchSubmit').disabled=false;$('placeSearch').value='';$('searchClear').hidden=true;showHistory();$('placeSearch').focus()};$('searchForm').onsubmit=search;$('placeSearch').onfocus=e=>{state.map.closePopup();if(!$('searchResults').contains(e.relatedTarget))showHistory()};$('placeSearch').oninput=()=>{$('searchClear').hidden=!$('placeSearch').value;state.searchRevision++;searchController?.abort();$('searchSubmit').disabled=false;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(!$('placeSearch').value.trim())showHistory();else showResults(localSearch(),[],$('placeSearch').value.trim().length>=2?'לחיפוש כתובת, לחץ חיפוש או Enter':'')},160)};
-  $('placeSearch').onkeydown=e=>{if(e.key==='Escape'){cancelSearch();hideSearch()};if(e.key==='ArrowDown'&&state.searchResults.length){e.preventDefault();state.searchResults[0].focus()}};$('searchResults').onkeydown=e=>{const i=state.searchResults.indexOf(document.activeElement);if(e.key==='Escape'){cancelSearch();hideSearch();$('placeSearch').focus();hideSearch();return}if(e.target.id==='routeFilter'&&e.key!=='ArrowDown')return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();state.searchResults[(i+(e.key==='ArrowDown'?1:-1)+state.searchResults.length)%state.searchResults.length]?.focus()}};
-  $('stationLineSelect').onchange=()=>selectLine($('stationLineSelect').value||null);$('closeStation').onclick=closeStation;$('stationRefresh').onclick=refreshStation;$('dockToggle').onclick=()=>{const hide=!$('stationBody').hidden;$('stationBody').hidden=hide;$('stationDock').classList.toggle('minimized',hide);$('dockToggle').setAttribute('aria-expanded',String(!hide))};
+  $('placeSearch').onkeydown=e=>{if(e.key==='Escape'){cancelSearch();hideSearch()};if(e.key==='ArrowDown'&&!$('searchResults').hidden&&state.searchResults.length){e.preventDefault();state.searchResults[0].focus()}};$('searchResults').onkeydown=e=>{const i=state.searchResults.indexOf(document.activeElement);if(e.key==='Escape'){const menu=$('searchResults').dataset.menu;cancelSearch();hideSearch();$(menu==='near'?'nearbyOpen':menu==='saved'?'favoritesOpen':'placeSearch').focus();hideSearch();return}if(e.target.id==='routeFilter'&&e.key!=='ArrowDown')return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();state.searchResults[(i+(e.key==='ArrowDown'?1:-1)+state.searchResults.length)%state.searchResults.length]?.focus()}};
+  $('stationLineSelect').onchange=()=>selectLine($('stationLineSelect').value||null);$('closeStation').onclick=()=>closeStation();$('stationRefresh').onclick=refreshStation;$('dockToggle').onclick=()=>{const hide=!$('stationBody').hidden;$('stationBody').hidden=hide;$('stationDock').classList.toggle('minimized',hide);$('dockToggle').setAttribute('aria-expanded',String(!hide))};
   $('stationsToggle').onclick=()=>{state.showStops=!state.showStops;$('stationsToggle').setAttribute('aria-pressed',String(state.showStops));renderStops()};$('busesToggle').onclick=()=>{state.showBuses=!state.showBuses;if(!state.showBuses&&!state.station){areaController?.abort();state.areaRevision++;state.busy=false;}$('busesToggle').setAttribute('aria-pressed',String(state.showBuses));renderBuses();if(state.showBuses&&!state.station)refreshArea()};$('trafficLayerToggle').onclick=toggleTraffic;
   $('nationalFocus').onclick=()=>{const list=visibleVehicles();if(list.length){const bounds=L.latLngBounds(list.map(v=>[v.lat,v.lon]));if(state.station)bounds.extend([state.station.lat,state.station.lon]);state.map.fitBounds(bounds.pad(.08),{...mapPadding(),maxZoom:17,animate:false})}};
   $('myLocation').onclick=()=>{if(!navigator.geolocation){toast('הדפדפן אינו תומך בקבלת מיקום');return;}navigator.geolocation.getCurrentPosition(p=>{if(!C.validCoord(p.coords.latitude,p.coords.longitude)){toast('המיקום מחוץ לתחום המפה הארצית');return;}closeStation();state.map.setView([p.coords.latitude,p.coords.longitude],16,{animate:false})},()=>toast('לא התקבל מיקום. אפשר לחפש כתובת או להזיז את המפה.'),{enableHighAccuracy:false,timeout:10000,maximumAge:60000})};

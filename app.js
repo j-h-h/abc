@@ -413,38 +413,63 @@
  }
 
  const archiveState={revision:0,selection:null,data:null};
- function archiveDate(value){return new Date(value).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});}
+ const archiveClock=new Intl.DateTimeFormat('he-IL',{timeZone:'Asia/Jerusalem',dateStyle:'short',timeStyle:'short'});
+ const archiveDate=value=>archiveClock.format(Date.parse(value));
+ function resetArchive(){
+  archiveState.revision++;archiveState.data=null;archiveState.selection=null;
+  $('archiveMore').hidden=true;$('archiveLoad').disabled=false;$('archiveMore').disabled=false;
+  $('archiveResults').replaceChildren();$('archiveStatus').textContent='';
+ }
+ function archiveTable(output,title,headers,rows){
+  const wrap=document.createElement('div');wrap.className='archive-table-wrap';wrap.tabIndex=0;
+  const table=document.createElement('table');table.className='archive-table';
+  const caption=table.createCaption();caption.textContent=title;
+  const head=table.createTHead().insertRow();
+  for(const label of headers){const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);}
+  const body=table.createTBody();
+  for(const cells of rows){
+   const row=body.insertRow();
+   for(const cell of cells){const td=row.insertCell();td.dir='auto';td.textContent=cell;}
+  }
+  wrap.append(table);output.append(wrap);
+ }
  function renderArchive(data){
   const output=$('archiveResults');output.replaceChildren();
   const routes=new Set([...data.rides,...data.observations].map(r=>r.routeId));
-  const summary=document.createElement('p');
-  summary.textContent=data.rides.length+' שיוכי נסיעות · '+routes.size+' מסלולים · '+data.observations.length+' דיווחי מיקום';
-  output.append(summary);
-  const clocks=document.createElement('small');clocks.textContent='חלון התצפיות: '+archiveDate(data.from)+' – '+archiveDate(data.to)+'';output.append(clocks);
-  if(data.rides.length){
-   const wrap=document.createElement('div');wrap.className='archive-table-wrap';
-   const table=document.createElement('table');table.className='archive-table';
-   const caption=document.createElement('caption');caption.textContent='שיוכי הרכב לנסיעות — לפי זמן התחלה מתוכנן';table.append(caption);
-   const header=document.createElement('tr');
-   for(const title of ['מזהה מסלול במקור','התחלה מתוכננת','מזהה רשומת נסיעה']){const th=document.createElement('th');th.scope='col';th.textContent=title;header.append(th);}table.append(header);
-   for(const row of data.rides.slice(0,100)){
-    const tr=document.createElement('tr');for(const value of [row.routeId,archiveDate(row.scheduledStartAt),row.rideId]){const td=document.createElement('td');td.textContent=value;tr.append(td);}table.append(tr);
-   }
-   wrap.append(table);output.append(wrap);
-  }
+  const summary=document.createElement('div');summary.className='archive-summary';
+  const counts=document.createElement('strong');
+  counts.textContent=data.rides.length+' שיוכי נסיעות · '+routes.size+' מסלולים · '+data.observations.length+' דיווחי מיקום';
+  const clocks=document.createElement('small');clocks.textContent='משעה '+archiveDate(data.from)+' עד '+archiveDate(data.to)+' לפי שעון ישראל';
+  summary.append(counts,clocks);output.append(summary);
   if(data.observations.length){
-   const note=document.createElement('p');note.textContent='דיווחי SIRI · GPS חסר';output.append(note);
+   const groups=new Map();
+   for(const obs of data.observations){
+    const t=Date.parse(obs.sourceObservedAt),key=[obs.routeId,obs.rideId,obs.tripId,root.SafeBusArchive.israelDate(t)].join('|');
+    const group=groups.get(key)||{route:obs.routeId,first:t,last:t,count:0};
+    group.first=Math.min(group.first,t);group.last=Math.max(group.last,t);group.count++;groups.set(key,group);
+   }
+   const times=Array.from(groups.values()).sort((a,b)=>b.last-a.last);
+   archiveTable(output,'דיווחי מיקום לפי נסיעה ויום',['מזהה מסלול','דיווח ראשון','דיווח אחרון','דיווחים'],
+    times.map(g=>[g.route,archiveClock.format(g.first),archiveClock.format(g.last),g.count]));
+   const note=document.createElement('small');note.textContent='השעות מציינות דיווחי SIRI. אין חותמת זמן עצמאית ממכשיר GPS.';output.append(note);
+  }
+  if(data.rides.length){
+   const planned=[...data.rides].sort((a,b)=>Date.parse(b.scheduledStartAt)-Date.parse(a.scheduledStartAt));
+   archiveTable(output,'שיוכי רכב לנסיעות מתוכננות',['מזהה מסלול','התחלה מתוכננת','מזהה נסיעה'],
+    planned.map(r=>[r.routeId,archiveDate(r.scheduledStartAt),r.rideId]));
   }
   const messages=[];
-  if(data.observationStatus==='unavailable')messages.push('בקשת המיקומים לא הושלמה ('+(data.observationError||'המקור אינו זמין')+'). שיוכי הנסיעות מוצגים בנפרד.');
-  if(data.partial)messages.push('תוצאה חלקית.');
-  if(data.rideSelectionTruncated)messages.push('המקור הגביל את מספר שיוכי הנסיעות שנבחרו.');
-  if(!data.rides.length&&!data.observations.length)messages.push('אין רשומות בחלון הזה.');
-  $('archiveStatus').textContent=messages.join(' ')||'רשומות המקור נטענו.';
+  if(data.observationStatus==='unavailable')messages.push('לא התקבלו כל דיווחי המיקום מהמקור.');
+  if(data.rideSelectionTruncated)messages.push('המקור הגביל את מספר שיוכי הנסיעות.');
+  if(data.filtered)messages.push('רשומות שלא תאמו את הבקשה הוסרו.');
+  if(!messages.length&&data.partial)messages.push('התקבלה תוצאה חלקית.');
+  if(!messages.length&&!data.rides.length&&!data.observations.length)messages.push('אין רשומות בטווח הזה.');
+  $('archiveStatus').textContent=messages.join(' ')||'ההיסטוריה נטענה.';
   $('archiveMore').hidden=data.nextOffset===null;
  }
  async function loadArchive(more=false){
   const vehicleRef=$('archiveVehicleRef').value.trim(),operatorRef=$('archiveOperatorRef').value.trim(),first=$('archiveFrom').value,last=$('archiveTo').value;
+  if(!more)resetArchive();
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(vehicleRef)||!/^\d{1,12}$/.test(operatorRef)){ $('archiveStatus').textContent='נדרש מזהה רכב ומזהה מפעיל תקינים.';return;}
   let selection={vehicleRef,operatorRef},offset=0;
   if(more&&archiveState.data&&archiveState.selection?.vehicleRef===vehicleRef&&archiveState.selection?.operatorRef===operatorRef){
@@ -452,13 +477,8 @@
    if(offset===null)return;
   }else{
    more=false;
-   if(!!first!==!!last){$('archiveStatus').textContent='בחר את שני תאריכי החלון, או השאר את שניהם ריקים.';return;}
-   if(first&&last){
-    const from=new Date(first+'T00:00:00'),to=new Date(last+'T00:00:00');
-    if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to||to-from>14*86400000||to>Date.now()){ $('archiveStatus').textContent='החלון צריך להיות בעבר, עד 14 ימים, עם סיום מאוחר מהתחלה.';return;}
-    selection.from=from.toISOString();selection.to=to.toISOString();
-   }
-   archiveState.data=null;$('archiveResults').replaceChildren();
+   try{Object.assign(selection,root.SafeBusArchive.dateWindow(first,last));}
+   catch(e){$('archiveStatus').textContent=e.message;return;}
   }
   const revision=++archiveState.revision;archiveState.selection=selection;
   $('archiveLoad').disabled=true;$('archiveMore').disabled=true;$('archiveStatus').textContent='טוען ארכיון חיצוני לפי רכב ומפעיל…';
@@ -471,16 +491,30 @@
    archiveState.data=root.SafeBusArchive.merge(more?archiveState.data:null,page);renderArchive(archiveState.data);
   }catch(e){
    if(revision!==archiveState.revision)return;
-   $('archiveStatus').textContent='הארכיון אינו זמין כעת: '+e.message+'. אין להסיק היעדר נסיעות או תקלה ברכב.';
+   $('archiveStatus').textContent=more?'לא ניתן לטעון דיווחים נוספים כרגע. הדיווחים הקודמים נשמרו.':'הארכיון אינו זמין כרגע. אפשר לנסות שוב בעוד זמן קצר.';
    if(!more)$('archiveMore').hidden=true;
   }finally{if(revision===archiveState.revision){$('archiveLoad').disabled=false;$('archiveMore').disabled=false;}}
  }
  function openVehicleArchive(ref,operator){
   $('archiveVehicleRef').value=String(ref);$('archiveOperatorRef').value=String(operator);
-  $('archiveFrom').value='';$('archiveTo').value='';if($('archiveAdvanced'))$('archiveAdvanced').open=true;setPanel(true);$('vehicleArchiveSection').scrollIntoView({block:'start'});loadArchive();
+  $('archiveFrom').value='';$('archiveTo').value='';if($('archiveAdvanced'))$('archiveAdvanced').open=true;setPanel(true);$('archiveVehicleRef').focus({preventScroll:true});$('vehicleArchiveSection').scrollIntoView({block:'start'});loadArchive();
  }
 
- function init(){initPrefs();setupMap();$('searchSubmit').disabled=true;$('searchForm').addEventListener('submit',event=>{if(!root.SafeBusNational?.state.ready)event.preventDefault()});$('archiveLoad').onclick=()=>loadArchive();$('archiveMore').onclick=()=>loadArchive(true);for(const id of ['archiveVehicleRef','archiveOperatorRef','archiveFrom','archiveTo'])$(id).addEventListener('input',()=>{archiveState.revision++;archiveState.data=null;$('archiveMore').hidden=true;$('archiveLoad').disabled=false;$('archiveMore').disabled=false;});$('map').addEventListener('click',event=>{const button=event.target?.closest?.('[data-vehicle-history]');if(button)openVehicleArchive(button.dataset.vehicleHistory,button.dataset.operatorRef);});$('settingsOpen').onclick=()=>setPanel(true);$('settingsClose').onclick=()=>setPanel(false);$('shade').onclick=()=>setPanel(false);$('apply').onclick=applySelection;for(const id of ['line','stop'])$(id).addEventListener('keydown',event=>{if(event.key==='Enter')applySelection();});$('refresh').onclick=refreshAll;$('stop').addEventListener('input',()=>{clearTimeout(state.suggestTimer);state.suggestTimer=setTimeout(updateSuggestions,160);});$('diagnose').onclick=diagnose;$('healthStrip').onclick=()=>{setPanel(true);diagnose();};$('copyDiagnostic').onclick=async()=>{try{await navigator.clipboard.writeText($('diagnostic').textContent||diagnosticText());$('copyDiagnostic').textContent='✓ הועתק';}catch{$('diagnostic').textContent=diagnosticText()+'\nהדפדפן חסם העתקה אוטומטית';}};$('trafficApply').onclick=applyTraffic;$('trafficToggle').onclick=toggleTraffic;updateTrafficStatus();$('direction').onchange=()=>{const raw=$('direction').value;if(!/^\d+$/.test(raw))return;const k=Number(raw);if(Number.isInteger(k)&&state.allRoutes[k]){state.request++;state.vehicles.clear();state.arrivals=[];state.arrivalAt=0;state.arrivalsError=null;state.gpsError=null;state.vehicleLayer?.clearLayers();activeMarkers.clear();chooseRoute(k,true);drawArrivals();refreshAll();}};$('relayApply').onclick=()=>{const v=$('relayUrl').value.trim();if(v&&!isTrustedRelay(v)){setBanner('כתובת המתווך חייבת להיות HTTPS תקינה',true);return;}state.relayUrl=v;savePrefs();setBanner(v?'חיבור דרך המתווך הוגדר; בודק נתונים…':'המתווך האישי הוסר; בודק את חיבור ברירת המחדל.');refreshAll();};$('siriRef').onchange=()=>{state.siriRef=$('siriRef').value.trim();savePrefs();};$('showOld').onchange=()=>{savePrefs();drawVehicles();};
+ function init(){initPrefs();setupMap();$('searchSubmit').disabled=true;$('searchForm').addEventListener('submit',event=>{if(!root.SafeBusNational?.state.ready)event.preventDefault()});
+  $('archiveLoad').onclick=()=>loadArchive();$('archiveMore').onclick=()=>loadArchive(true);
+  for(const id of ['archiveVehicleRef','archiveOperatorRef','archiveFrom','archiveTo']){
+   $(id).addEventListener('input',resetArchive);
+   $(id).addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('archiveLoad').disabled){e.preventDefault();loadArchive();}});
+  }
+  const setMaxDay=()=>{$('archiveFrom').max=$('archiveTo').max=root.SafeBusArchive.israelDate()};
+  $('archiveAdvanced').addEventListener('toggle',setMaxDay);
+  for(const button of document.querySelectorAll('.archive-quick [data-days]')){
+   button.onclick=()=>{
+    const {first,last}=root.SafeBusArchive.recent(Number(button.dataset.days));setMaxDay();
+    $('archiveFrom').value=first;$('archiveTo').value=last;loadArchive();
+   };
+  }
+  $('map').addEventListener('click',event=>{const button=event.target?.closest?.('[data-vehicle-history]');if(button)openVehicleArchive(button.dataset.vehicleHistory,button.dataset.operatorRef);});$('settingsOpen').onclick=()=>setPanel(true);$('settingsClose').onclick=()=>setPanel(false);$('shade').onclick=()=>setPanel(false);$('apply').onclick=applySelection;for(const id of ['line','stop'])$(id).addEventListener('keydown',event=>{if(event.key==='Enter')applySelection();});$('refresh').onclick=refreshAll;$('stop').addEventListener('input',()=>{clearTimeout(state.suggestTimer);state.suggestTimer=setTimeout(updateSuggestions,160);});$('diagnose').onclick=diagnose;$('healthStrip').onclick=()=>{setPanel(true);diagnose();};$('copyDiagnostic').onclick=async()=>{try{await navigator.clipboard.writeText($('diagnostic').textContent||diagnosticText());$('copyDiagnostic').textContent='✓ הועתק';}catch{$('diagnostic').textContent=diagnosticText()+'\nהדפדפן חסם העתקה אוטומטית';}};$('trafficApply').onclick=applyTraffic;$('trafficToggle').onclick=toggleTraffic;updateTrafficStatus();$('direction').onchange=()=>{const raw=$('direction').value;if(!/^\d+$/.test(raw))return;const k=Number(raw);if(Number.isInteger(k)&&state.allRoutes[k]){state.request++;state.vehicles.clear();state.arrivals=[];state.arrivalAt=0;state.arrivalsError=null;state.gpsError=null;state.vehicleLayer?.clearLayers();activeMarkers.clear();chooseRoute(k,true);drawArrivals();refreshAll();}};$('relayApply').onclick=()=>{const v=$('relayUrl').value.trim();if(v&&!isTrustedRelay(v)){setBanner('כתובת המתווך חייבת להיות HTTPS תקינה',true);return;}state.relayUrl=v;savePrefs();setBanner(v?'חיבור דרך המתווך הוגדר; בודק נתונים…':'המתווך האישי הוסר; בודק את חיבור ברירת המחדל.');refreshAll();};$('siriRef').onchange=()=>{state.siriRef=$('siriRef').value.trim();savePrefs();};$('showOld').onchange=()=>{savePrefs();drawVehicles();};
   const rev=++state.request;D.init().then(()=>{updateSuggestions();root.SafeBusNational?.init();}).catch(e=>{setBanner('לא ניתן לפתוח את מאגר המסלולים: '+e.message,true);root.SafeBusNational?.loadError()});setInterval(()=>{expireTraffic();drawArrivals();drawVehicles();if(state.arrivalAt&&Date.now()-state.arrivalAt>110000)showWarn('⚠ התחזיות ישנות; אל תסתמך על הדקות שמוצגות.');},15000);setInterval(()=>{if(!document.hidden)refreshAll();},45000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAll();});}
  function clearSelection(){state.request++;clearRoute();state.allRoutes=[];state.vehicles.clear();state.vehicleLayer?.clearLayers();activeMarkers.clear();state.arrivals=[];state.arrivalAt=0;state.arrivalsError=null;state.gpsError=null;state.routeError=null;}
  root.SafeBusApp={setPanel,clearSelection,state,getArrivals,getPositions,serviceDay,unwrap,esc,refreshAll,applySelection,init,healthSnapshot,diagnosticText,applyTrafficSnapshot,updateTrafficStatus,builtInLive,getLiveArrivals,openVehicleArchive,loadArchive,archiveState,expireTraffic,version:'DEV-10.0.0'};

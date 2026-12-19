@@ -4,6 +4,19 @@ const root=path.join(__dirname,'..'),now=Date.now(),iso=t=>new Date(t).toISOStri
 const window={},ctx={window,globalThis:window,Date,Math,console};vm.createContext(ctx);
 for(const file of ['core.js','archive-contract.js','vehicle-history.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx,{filename:file});
 const A=window.SafeBusArchive,H=window.SafeBusHistory;
+const today=Date.parse('2026-12-19T10:34:56.789Z');
+const range=(a,b=a)=>A.dateWindow(a,b,today);
+assert.equal(A.israelDate(Date.parse('2026-12-18T22:00:00Z')),'2026-12-19');
+assert.equal(A.recent(7,today).first,'2026-12-13');
+assert.equal(range('2026-12-19').to,iso(today));
+assert.equal(range('2026-12-18').from,'2026-12-17T22:00:00.000Z');
+assert.equal(range('2026-12-18').to,'2026-12-18T21:59:59.999Z');
+assert.equal(range('2026-08-16').from,'2026-08-15T21:00:00.000Z');
+for(const [date,hours] of [['2026-03-27',23],['2026-10-25',25]]){
+ const w=range(date);assert.equal(Date.parse(w.to)-Date.parse(w.from)+1,hours*3600000);
+}
+assert.doesNotThrow(()=>range('2026-11-01','2026-11-14'));
+for(const pair of [['2026-11-01','2026-11-15'],['2026-10-15','2026-10-28'],['2026-02-30'],['2026-12-20'],['2026-12-03','2026-12-01'],['2026-12-01',''],['2024-01-02']])assert.throws(()=>range(...pair));
 const selection={vehicleRef:'89094003',operatorRef:'15'},identity={...selection,vehicleKey:'il-mot-siri:15:89094003'};
 const ride=(rideId,routeId)=>({...identity,rideId,routeId,tripId:'journey-'+rideId,scheduledStartAt:iso(now-7200000),evidenceKind:'archive-vehicle-trip-association',clockType:'scheduled-trip-start',gpsMeasuredAt:null,sourceObservedAt:null});
 const observation={...identity,observationId:'obs-1',routeId:'100',rideId:'1',tripId:'journey-1',snapshotId:'snapshot-1',sourceObservedAt:iso(now-30000),clockType:'source-report',gpsMeasuredAt:null,lat:31.75,lon:35.2};
@@ -25,6 +38,7 @@ assert.equal(partial.rides.length,2);assert.equal(partial.observations.length,0)
 assert.equal(partial.mechanicalFaultConclusion,null,'Position timeout is not a faulty vehicle');
 const first=A.normalize({...raw,nextOffset:200},selection,{now}),second=A.normalize({...raw,observations:[observation,{...observation,observationId:'obs-2'}],rides:[...raw.rides,ride('3','300')],nextOffset:400},{...selection,from:raw.from,to:raw.to},{now,offset:200});
 const merged=A.merge(first,second);assert.equal(merged.rides.length,3);assert.equal(merged.observations.length,2);assert.equal(merged.nextOffset,400);
+assert.equal(A.merge(partial,second).observationStatus,'unavailable');
 assert.throws(()=>A.merge(first,{...second,to:iso(now-1000)}),'Pages must keep the returned window fixed');
 assert.throws(()=>A.normalize(raw,{...selection,from:iso(now-1000),to:raw.to},{now}));
 assert.equal(A.normalize({...raw,nextOffset:2001},selection,{now}).nextOffset,null);

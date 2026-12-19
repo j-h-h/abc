@@ -3,6 +3,47 @@
  const V=/^[A-Za-z0-9_-]{1,64}$/,N=/^\d{1,12}$/;
  const stamp=x=>typeof x==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(x)&&Number.isFinite(Date.parse(x));
  const text=x=>x==null?null:String(x).slice(0,120);
+ const day=86400000,zone='Asia/Jerusalem';
+ const clock=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+ const parts=ms=>Object.fromEntries(clock.formatToParts(ms).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+ function israelDate(ms=Date.now()){
+  const p=parts(ms);
+  return p.year+'-'+p.month+'-'+p.day;
+ }
+ function calendarDay(date){
+  const ms=Date.parse(date+'T00:00:00Z');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)
+   throw Error('יש לבחור תאריך תקין להתחלה ולסיום.');
+  return ms;
+ }
+ function midnight(date){
+  // Resolve each local midnight independently across the two daylight-saving transitions.
+  let ts=date;
+  for(let i=0;i<3;i++){
+   const p=parts(ts);
+   const shift=date-Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
+   if(!shift)return ts;
+   ts+=shift;
+  }
+  throw Error('לא ניתן לחשב את השעה המקומית לתאריך הזה.');
+ }
+ function recent(days,now=Date.now()){
+  const last=israelDate(now);
+  return {first:new Date(calendarDay(last)-(days-1)*day).toISOString().slice(0,10),last};
+ }
+ function dateWindow(first,last,now=Date.now()){
+  if(!first&&!last)return {};
+  if(!first||!last)throw Error('יש לבחור את שני התאריכים או להשאיר את שניהם ריקים.');
+  const a=calendarDay(first),b=calendarDay(last);
+  if(a>b)throw Error('תאריך הסיום קודם לתאריך ההתחלה.');
+  if(last>israelDate(now))throw Error('אפשר לבחור תאריכים עד היום בלבד.');
+  if(b-a>=14*day)throw Error('אפשר להציג עד 14 ימים כולל יום הסיום.');
+  const from=midnight(a),to=Math.min(now,midnight(b+day)-1);
+  if(from<now-366*day)throw Error('הארכיון זמין לשנה האחרונה בלבד.');
+  if(from>=to)throw Error('עדיין אין פרק זמן להצגה ביום שנבחר.');
+  if(to-from>14*day)throw Error('המעבר לשעון חורף מוסיף שעה לטווח. יש לקצר אותו ביום אחד.');
+  return {from:new Date(from).toISOString(),to:new Date(to).toISOString()};
+ }
  function normalize(raw,selection,{now=Date.now(),offset=0}={}){
   const ref=String(selection.vehicleRef||''),op=String(selection.operatorRef||''),key='il-mot-siri:'+op+':'+ref;
   if(!V.test(ref)||!N.test(op)||raw?.schemaVersion!==1||raw.vehicleKey!==key||String(raw.vehicleRef)!==ref||String(raw.operatorRef)!==op||!Array.isArray(raw.rides)||!Array.isArray(raw.observations)||!stamp(raw.from)||!stamp(raw.to))throw Error('תשובת הארכיון אינה תואמת לרכב ולמפעיל שנבחרו');
@@ -29,9 +70,10 @@
  }
  function merge(previous,next){
   if(!previous)return next;
-  if(previous.vehicleKey!==next.vehicleKey||previous.from!==next.from||previous.to!==next.to)throw Error('אין לצרף דפים מרכבים או מחלונות זמן שונים');
-  return {...next,partial:previous.partial||next.partial,rides:[...new Map([...previous.rides,...next.rides].map(r=>[r.rideId,r])).values()],
+  if(previous.vehicleKey!==next.vehicleKey||Date.parse(previous.from)!==Date.parse(next.from)||Date.parse(previous.to)!==Date.parse(next.to))throw Error('אין לצרף דפים מרכבים או מחלונות זמן שונים');
+  return {...next,partial:previous.partial||next.partial,rideSelectionTruncated:previous.rideSelectionTruncated||next.rideSelectionTruncated,
+   ...(previous.observationStatus==='unavailable'?{observationStatus:'unavailable',observationError:previous.observationError}:{}),rides:[...new Map([...previous.rides,...next.rides].map(r=>[r.rideId,r])).values()],
    observations:[...new Map([...previous.observations,...next.observations].map(r=>[r.observationId,r])).values()],filtered:previous.filtered+next.filtered};
  }
- root.SafeBusArchive={normalize,merge,version:'DEV-9.1.9'};
+ root.SafeBusArchive={normalize,merge,dateWindow,israelDate,recent,zone,version:'DEV-10.0.0'};
 })(typeof window!=='undefined'?window:globalThis);
