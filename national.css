@@ -8,7 +8,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 [hidden]{display:none!important}
 .national-app,.national-map,#map{position:absolute;inset:0;width:100%;height:var(--viewport-height,100dvh);min-height:0;max-height:none;border:0;border-radius:0}
 .national-map{z-index:0}
-.control-deck{position:absolute;z-index:900;right:18px;top:16px;width:400px;max-width:calc(100% - 36px);padding:10px;display:grid;gap:8px;background:#fff;border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow)}
+.control-deck{grid-template-columns:minmax(0,1fr);position:absolute;z-index:900;right:18px;top:16px;width:400px;max-width:calc(100% - 36px);padding:10px;display:grid;gap:8px;background:#fff;border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow)}
 .national-brand{display:flex;align-items:center;gap:10px;padding-inline-start:4px;min-height:36px}
 .national-brand strong{font-size:18px;letter-spacing:-.35px;flex:1}
 .national-brand button{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--muted)}
@@ -34,7 +34,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .search-history-head button{width:auto!important;min-height:36px!important;padding:5px 8px!important;color:var(--muted);font-size:12px}
 .route-search-result{border-bottom:1px solid #edf1f5!important}
 .map-layers{display:flex;gap:4px}
-.map-layers button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:40px;border:0;background:transparent;color:var(--muted);font-size:12px;border-radius:9px;padding:6px 9px}
+.map-layers button{min-width:0;flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:40px;border:0;background:transparent;color:var(--muted);font-size:12px;border-radius:9px;padding:6px 9px}
 .map-layers button[aria-pressed=true]{color:#075b68;background:#e0f3f0;font-weight:650}
 .map-layers button:hover{background:#e7f5f4}
 .map-layers svg{width:18px;height:18px;flex:none}
@@ -228,7 +228,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .route-filter input::-webkit-search-cancel-button{cursor:pointer}
 
 .national-brand .brand-mark{width:34px;height:34px}
-.national-brand strong{font-size:19px;letter-spacing:-.65px;white-space:nowrap;color:#103c4c}
+.national-brand strong{min-width:0;font-size:19px;letter-spacing:-.65px;line-height:1.15;color:#103c4c}
 #nearbyOpen{display:flex;width:auto;align-items:center;gap:4px;color:#095e6b;font-weight:650;font-size:13px;padding:6px 8px}
 #nearbyOpen svg{width:18px}
 #favoritesOpen.has-saved svg,.pin-action[aria-pressed=true] svg{fill:#ffe199;stroke:#8e5303}
@@ -282,6 +282,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
  #stationBody:has(#showRoute:not([hidden])) .station-filter>label{display:none}
  .national-notice{width:max-content}
  .map-layers{gap:3px}
+}
+@media(max-height:500px) and (min-width:701px){
+ .national-brand{gap:4px;padding:0}
+ .national-brand strong{font-size:16px}
+ .national-brand .brand-mark{width:30px;height:30px}
+ #nearbyOpen{padding:3px 6px;font-size:12px}
+}
+@media(max-width:350px){
+ #nearbyOpen{width:36px;justify-content:center}
+ #nearbyOpen span{display:none}
+ .map-layers button{flex:1 1 auto}
 }
 @media(max-width:365px){
  .national-brand strong{font-size:16px}

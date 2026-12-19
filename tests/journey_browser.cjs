@@ -81,6 +81,28 @@ const http=require('node:http'),fs=require('node:fs/promises'),path=require('nod
   await p.locator('.bus-report').waitFor();
   assert.equal(await p.evaluate(()=>SafeBusNational.state.openVehicleId),identity.operatorRef+':demo0');
   await snap('vehicle');
+  const metrics=await p.evaluate(()=>{
+   const {state:s,renderBuses}=SafeBusNational;
+   const original=s.stationData.vehicles,clean={...original[0]},m=s.markers.get(s.openVehicleId),report=m._reportElement,popup=m.getPopup();
+   report.querySelector('details').open=true;
+   const samples=Array.from({length:499},(_,i)=>({...clean,vehicleRef:'stress-'+i,tripId:String(i+500),lat:clean.lat+((i%25)-12)*.00018,lon:clean.lon+(Math.floor(i/25)-10)*.00020}));
+   s.stationData.vehicles=[clean,...samples];
+   let start=performance.now();renderBuses();const first=performance.now()-start,refs=[...s.markers.values()].map(m=>m.getElement().firstChild);
+   const times=[];
+   for(let frame=0;frame<8;frame++){
+    const t=performance.now();for(const v of s.stationData.vehicles)v.lat+=.00001;
+    renderBuses();times.push(performance.now()-t);
+   }
+   const result={first,average:times.reduce((x,y)=>x+y,0)/8,count:s.markers.size,
+    attached:m.isPopupOpen()&&m.getPopup()===popup&&popup.getLatLng().equals(m.getLatLng())&&report===m._reportElement&&report.querySelector('details').open,
+    unchangedLabels:[...s.markers.values()].every((m,i)=>m.getElement().firstChild===refs[i]),
+    reportBodies:[...s.markers.values()].filter(m=>m._reportElement.hasChildNodes()).length};
+   s.stationData.vehicles=original;report.querySelector('details').open=false;renderBuses();
+   return result;
+  });
+  console.log('SYNTHETIC: 500 markers over eight frames',metrics);
+  assert.equal(metrics.count,500);assert.equal(metrics.attached,true);assert.equal(metrics.unchangedLabels,true);assert.equal(metrics.reportBodies,1);
+
   await p.click('[data-vehicle-history]');
   await p.locator('#archiveResults .archive-summary').waitFor();
   assert.equal(await p.locator('#archiveVehicleRef').inputValue(),'demo0');
@@ -132,12 +154,13 @@ const http=require('node:http'),fs=require('node:fs/promises'),path=require('nod
   assert.match(await p.locator('.shortcut').first().innerText(),/2360/);
   await p.keyboard.press('Escape');
   assert.equal(await p.locator('#searchResults').isVisible(),false);
-  for(const viewport of [{width:320,height:568},{width:844,height:390},{width:1440,height:900}]){
+  for(const viewport of [{width:320,height:568},{width:360,height:740},{width:844,height:390},{width:1440,height:900}]){
    await p.setViewportSize(viewport);await p.waitForTimeout(200);
    await snap('size-'+viewport.width);
-   assert.deepEqual(await p.evaluate(()=>['stationDock','controlDeck','stationBody'].filter(id=>{
+   assert.deepEqual(await p.evaluate(()=>['stationDock','controlDeck','stationBody'].flatMap(id=>{
     const el=document.getElementById(id),rect=el.getBoundingClientRect();
-    return rect.left<0||rect.right>innerWidth+1||rect.bottom>innerHeight+1||el.scrollWidth>el.clientWidth+1;
+    const overflow=rect.left<0||rect.right>innerWidth+1||rect.bottom>innerHeight+1||el.scrollWidth>el.clientWidth+1;
+    return overflow?[{id,width:innerWidth,left:rect.left,right:rect.right,bottom:rect.bottom,content:el.scrollWidth,available:el.clientWidth}]:[];
    })),[],'The entire station UI must be usable without horizontal scrolling');
   }
   // The first online session installs the actual worker, then reloads a deep link offline.
