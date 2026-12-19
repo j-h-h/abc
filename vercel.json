@@ -56,7 +56,8 @@
       "maxDuration": 40
     },
     "api/national.mjs": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "dist/data/**"
     },
     "api/search.mjs": {
       "maxDuration": 15
@@ -65,7 +66,8 @@
       "maxDuration": 15
     },
     "api/dataset.mjs": {
-      "maxDuration": 15
+      "maxDuration": 15,
+      "includeFiles": "dist/data/**"
     }
   }
 }

@@ -1,4 +1,10 @@
-/* DEV-only static build. Reuse a verified published GTFS snapshot without writing to its branch. */
+/* Prefer the Ministry feed. Use the last validated publication if it cannot be obtained. */
+import {execFileSync} from 'node:child_process';
+import {createWriteStream} from 'node:fs';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pipeline} from 'node:stream/promises';
 import {mkdir,copyFile,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const output='dist',base='https://j-h-h.github.io/abc/data/';
@@ -15,9 +21,29 @@ async function json(url){return JSON.parse((await download(url)).toString('utf8'
 await mkdir(output+'/data/line',{recursive:true});
 await mkdir(output+'/vendor/images',{recursive:true});
 for(const file of shell)await copyFile(file,output+'/'+file);
-const before=await json(base+'version.json');
+const official='https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip';
+const work=await mkdtemp(join(tmpdir(),'eifo-gtfs-'));
+const zip=join(work,'mot.zip');
+let source=base, input=null;
+if(process.env.EIFO_SNAPSHOT){
+ input=process.env.EIFO_SNAPSHOT;
+ source='local';
+}else{
+ try{
+  const response=await fetch(official,{signal:AbortSignal.timeout(120000)});
+  if(!response.ok)throw Error('GTFS HTTP '+response.status);
+  await pipeline(response.body,createWriteStream(zip));
+  execFileSync('python3',['build_catalog.py',zip,join(work,'data')],{stdio:'inherit',timeout:450000});
+  input=join(work,'data');source=official;
+ }catch(e){console.warn('Ministry feed unavailable, checking the published snapshot:',e.message);}
+}
+async function dataset(file,version){
+ if(input)return JSON.parse(await readFile(join(input,file),'utf8'));
+ return json(base+file.split('/').map(encodeURIComponent).join('/')+(version?'?v='+version:''));
+}
+const before=await dataset('version.json');
 assert.match(before.version,/^[a-f0-9]{16}$/);
-const catalog=await json(base+'catalog.json?v='+before.version);
+const catalog=await dataset('catalog.json',before.version);
 assert.equal(catalog.schema,2);
 assert.ok(catalog.lines.length>800&&catalog.stops&&catalog.served,'Incomplete national catalog');
 let index=0,routeCount=0,hasDefaultStop=false;const routeIndex={};
@@ -25,7 +51,7 @@ await Promise.all(Array.from({length:8},async()=>{
  while(index<catalog.lines.length){
   const line=String(catalog.lines[index++]);
   assert.ok(line.length>0&&line.length<30&&!/[\\/]|^\\.{1,2}$/.test(line),'Unsafe line filename');
-  const routes=await json(base+'line/'+encodeURIComponent(line)+'.json?v='+before.version);
+  const routes=await dataset('line/'+line+'.json',before.version);
   assert.ok(Array.isArray(routes)&&routes.length>0,'Missing routes for '+line);
   for(const route of routes){assert.ok(Array.isArray(route.c)&&route.c.length>=2&&typeof route.x==='string'&&route.x.length>20,'Invalid route '+line);}
   for(const r of routes){
@@ -40,12 +66,13 @@ await Promise.all(Array.from({length:8},async()=>{
 }));
 assert.ok(hasDefaultStop,'Missing default route 72 / stop 2360');
 assert.equal(routeCount,before.routes,'Route count differs from published snapshot');
-assert.equal((await json(base+'version.json')).version,before.version,'Feed changed during download; rebuild');
+assert.equal((await dataset('version.json')).version,before.version,'Feed changed during download; rebuild');
 await writeFile(output+'/data/catalog.json',JSON.stringify(catalog));
 await writeFile(output+'/data/version.json',JSON.stringify(before));
 await writeFile(output+'/data/routes-index.json',JSON.stringify({catalogVersion:before.version,routes:routeIndex}));
+await rm(work,{recursive:true,force:true});
 const vendor=['leaflet.js','leaflet.css','images/layers.png','images/layers-2x.png','images/marker-icon.png','images/marker-icon-2x.png','images/marker-shadow.png'];
-for(const file of vendor)await writeFile(output+'/vendor/'+file,await download('https://unpkg.com/leaflet@1.9.4/dist/'+file));
-await writeFile(output+'/vendor/leaflet-LICENSE',await download('https://unpkg.com/leaflet@1.9.4/LICENSE'));
-await writeFile(output+'/deployment.json',JSON.stringify({version:'DEV-9.4.1',branch:'dev/vehicle-history-map-20261009',gtfsVersion:before.version,gtfsGeneratedAt:before.generated_at,routeDataOrigin:base,lines:catalog.lines.length,routes:routeCount}));
+if(!process.env.EIFO_SNAPSHOT)for(const file of vendor)await writeFile(output+'/vendor/'+file,await download('https://unpkg.com/leaflet@1.9.4/dist/'+file));
+if(!process.env.EIFO_SNAPSHOT)await writeFile(output+'/vendor/leaflet-LICENSE',await download('https://unpkg.com/leaflet@1.9.4/LICENSE'));
+await writeFile(output+'/deployment.json',JSON.stringify({version:'DEV-10.0.0',branch:'dev/vehicle-history-map-20261009',gtfsVersion:before.version,gtfsGeneratedAt:before.generated_at,routeDataOrigin:source,lines:catalog.lines.length,routes:routeCount}));
 console.log('VERIFIED DEV BUILD:',catalog.lines.length,'lines;',routeCount,'routes; GTFS',before.version);

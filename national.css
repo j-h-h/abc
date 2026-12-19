@@ -1,4 +1,4 @@
-/* DEV-9.4.1: one search deck, a clear map and compact context panels. */
+/* DEV-10.0.0: one search deck, a clear map and compact context panels. */
 :root{--ink:#183347;--muted:#627585;--blue:#1765d7;--border:#dce5ec;--shadow:0 3px 18px #17334b16;--deck-bottom:180px;--bottom-panel-height:0px}
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#e9eff3;color:var(--ink);font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;color-scheme:light}
 button,input,select{font:inherit}button{cursor:pointer;touch-action:manipulation}button:disabled{cursor:default;opacity:.5}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #d79514;outline-offset:2px}[hidden]{display:none!important}

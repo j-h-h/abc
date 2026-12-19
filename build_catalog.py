@@ -3,7 +3,7 @@ Usage: python build_catalog.py /path/to/israel-public-transportation.zip ./data
 Requires standard library only. Excludes routes other than buses.
 """
 from pathlib import Path
-import collections,csv,datetime,io,json,sys,zipfile
+import collections,csv,datetime,io,json,re,sys,zipfile
 src=Path(sys.argv[1]) if len(sys.argv)>1 else Path('israel-public-transportation.zip')
 out=Path(sys.argv[2]) if len(sys.argv)>2 else Path('data')
 out.mkdir(parents=True,exist_ok=True)
@@ -31,7 +31,7 @@ with zipfile.ZipFile(src) as z:
   if current is not None:finish(current,seq)
  selected={key:cnt.most_common(1)[0] for key,cnt in patterns.items() if cnt}
  want={sid for (_,sid) in selected}
- chars=collections.defaultdict(list);previous={};length=collections.Counter()
+ chars=collections.defaultdict(bytearray);previous={};length=collections.Counter()
  with z.open('shapes.txt') as f:
   next(f)
   for raw in f:
@@ -46,10 +46,10 @@ with zipfile.ZipFile(src) as z:
    previous[sid]=(lat,lon,seqnum)
    for delta in (lat-prev[0],lon-prev[1]):
     v=(delta<<1) if delta>=0 else ((-delta<<1)-1)
-    while v>=32:chars[sid].append(chr((32|(v&31))+63));v>>=5
-    chars[sid].append(chr(v+63))
+    while v>=32:chars[sid].append((32|(v&31))+63);v>>=5
+    chars[sid].append(v+63)
    length[sid]+=1
- encoded={sid:''.join(characters) for sid,characters in chars.items() if length[sid]>=3}
+ encoded={sid:characters.decode('ascii') for sid,characters in chars.items() if length[sid]>=3}
  direction={}
  for tid,(rid,sid,d,h) in trips.items():direction.setdefault((rid,sid),(d,h))
  catalog_stops={val[0]:[val[1],val[2],val[3]] for val in stops.values()}
@@ -59,6 +59,7 @@ with zipfile.ZipFile(src) as z:
   short,agency,desc=routes[rid];d,h=direction.get((rid,sid),('',''))
   codes=[stops[k][0] for k in sequence]
   row={'r':rid,'s':sid,'d':d,'a':agency,'n':count,'h':h,'c':codes,'x':encoded[sid],'desc':desc}
+  if not re.fullmatch(r'[0-9]{1,5}[A-Za-zא-ת]?',short): raise ValueError(f'Unsupported bus line: {short!r}')
   lines[short].append(row)
   for code in set(codes):served[code].add(short)
  meta={'schema':2,'source':'GTFS משרד התחבורה','source_date':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'),'lines':sorted(lines),'stops':catalog_stops,'served':{c:sorted(v) for c,v in served.items()}}
@@ -67,6 +68,9 @@ with zipfile.ZipFile(src) as z:
  dump(out/'catalog.json',meta)
  for short,items in lines.items():dump(line_dir/f'{short}.json',items)
  import hashlib
- sha=hashlib.sha256(src.read_bytes()).hexdigest()[:16]
+ with src.open('rb') as stream:
+  digest=hashlib.sha256()
+  for chunk in iter(lambda:stream.read(1048576),b''):digest.update(chunk)
+  sha=digest.hexdigest()[:16]
  dump(out/'version.json',{'version':sha,'source':'GTFS משרד התחבורה','generated_at':datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),'lines':len(lines),'routes':sum(map(len,lines.values()))})
  print('OK',len(lines),'lines',sum(map(len,lines.values())),'routes',len(meta['stops']),'stops','source sha',sha)
